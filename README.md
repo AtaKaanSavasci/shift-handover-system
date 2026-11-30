@@ -102,5 +102,6 @@ role. Use HTTPS in production and keep `.env` and secrets out of Git.
 - [Performance baseline](docs/reviews/2026-11-03-performance-baseline.md): dated API/browser measurements, resource limits and improvement options; Turkish PDF/HTML report.
 - [Backend improvements](docs/reviews/2026-11-05-backend-performance.md): request timings, query/index changes, workload limits and measured before/after results.
 - [UI refresh](docs/reviews/2026-11-08-ui-modernization.md): design decisions, screenshots, accessibility checks and browser performance comparison.
+- [Project status (2026-11-30)](docs/reviews/2026-11-30-status-report.md): test, coverage, performance and readiness snapshot with next steps.
 - [Security assessment](docs/reviews/2026-10-24-security-assessment.md): tested boundaries, fixes and remaining risks.
 - [Contribution conventions](docs/application-guide.md#contribution-language): English documentation and `AtaK/` working branches.

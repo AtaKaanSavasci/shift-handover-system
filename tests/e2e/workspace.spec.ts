@@ -180,6 +180,8 @@ test("visible text meets WCAG AA contrast on all four pages in both themes", asy
   await page.evaluate(() => { const message = document.getElementById("dashboard-message")!; message.textContent = "Bağlantı hatası / Connection error"; message.classList.add("error"); });
   for (const theme of ["light", "dark"]) {
     if (await page.locator("html").getAttribute("data-theme") !== theme) await page.locator("#dashboard [data-theme-toggle]").click();
+    // Measure the settled theme, not colors interpolated mid-transition.
+    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== "running"));
     for (const section of ["overview", "analytics", "new-record", "handover", "history"] as const) {
       await navigate(page, section);
       const failures = await page.evaluate(() => {
@@ -273,6 +275,8 @@ test("shift activity shows counts and safe read-only details in both languages, 
   await expect(page.locator("#changes-list")).toContainText("In service → Under maintenance");
   for (const theme of ["light", "dark"]) {
     if (await page.locator("html").getAttribute("data-theme") !== theme) await page.locator("#dashboard [data-theme-toggle]").click();
+    // Measure the settled theme, not colors interpolated mid-transition.
+    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== "running"));
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
