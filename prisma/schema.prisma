@@ -45,6 +45,7 @@ model User {
   operationUpdates OperationUpdate[]
   workChanges WorkDetailChange[]
   closedEntries OperationEntry[] @relation("EntryCloser")
+  editedEntries OperationEntry[] @relation("EntryEditor")
   equipmentUpdates Equipment[]
   equipmentChanges EquipmentChange[]
   readReceipts HandoverRead[]
@@ -62,9 +63,12 @@ model Shift {
   shiftDate String?
   scheduledStart String?
   scheduledEnd String?
+  // Written when the shift ends; shown to the next shift in the handover summary.
+  handoverNote String? @db.VarChar(2000)
   createdAt  DateTime   @default(now())
 
   // Own history (per user) and the manager view (all users) both page by start time.
+  @@index([endTime(sort: Desc)], map: "Shift_handover_notes", where: raw("(\"handoverNote\" IS NOT NULL)"))
   @@index([userId, startTime(sort: Desc), id(sort: Desc)])
   @@index([startTime(sort: Desc), id(sort: Desc)])
   @@unique([userId], map: "Shift_one_active_per_user", where: raw("(status = 'ACTIVE'::\"ShiftStatus\")"))
@@ -146,6 +150,11 @@ model OperationEntry {
   closedById Int?
   closedBy User? @relation("EntryCloser", fields: [closedById], references: [id])
   closeNote String?
+  // Title, description, priority and unit can be corrected; editVersion guards concurrent edits.
+  editVersion Int @default(0)
+  editedAt DateTime?
+  editedById Int?
+  editedBy User? @relation("EntryEditor", fields: [editedById], references: [id])
   photos OperationPhoto[]
   updates OperationUpdate[]
   workStatus WorkStatus @default(OPEN)

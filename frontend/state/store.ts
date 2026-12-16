@@ -205,13 +205,25 @@ export class AppStore {
   async toggleShift() {
     if (this.state.shiftBusy) return;
     if (this.state.current === undefined) return this.loadCurrent();
-    const ending = Boolean(this.state.current), epoch = this.epoch, schedule = this.state.schedule;
+    // Ending asks for an optional handover note first (see confirmEndShift).
+    if (this.state.current) { this.patch({ endShiftDialog: { note: "", busy: false, message: null } }); return; }
+    const epoch = this.epoch, schedule = this.state.schedule;
     this.patch({ shiftBusy: true });
     try {
       const [scheduledStart, scheduledEnd] = schedule.slot.split("-");
-      await this.json(ending ? "/shifts/end" : "/shifts/start", "POST", ending ? {} : { shiftDate: schedule.date, scheduledStart, scheduledEnd });
-      if (epoch === this.epoch) this.notify({ key: ending ? "shiftEnded" : "shiftStarted" });
+      await this.json("/shifts/start", "POST", { shiftDate: schedule.date, scheduledStart, scheduledEnd });
+      if (epoch === this.epoch) this.notify({ key: "shiftStarted" });
     } catch (error) { if (epoch === this.epoch) this.showError(error); }
+    finally { if (epoch === this.epoch) { this.patch({ shiftBusy: false, shifts: { ...this.state.shifts, page: 1 } }); await this.refreshVisible(); } }
+  }
+  async confirmEndShift() {
+    const dialog = this.state.endShiftDialog, epoch = this.epoch;
+    if (!dialog || dialog.busy) return;
+    this.patch({ endShiftDialog: { ...dialog, busy: true, message: null }, shiftBusy: true });
+    try {
+      await this.json("/shifts/end", "POST", { handoverNote: dialog.note });
+      if (epoch === this.epoch) { this.patch({ endShiftDialog: null }); this.notify({ key: "shiftEnded" }); }
+    } catch (error) { if (epoch === this.epoch && !isAbort(error)) this.patch({ endShiftDialog: { ...dialog, busy: false, message: errorMessage(error) } }); }
     finally { if (epoch === this.epoch) { this.patch({ shiftBusy: false, shifts: { ...this.state.shifts, page: 1 } }); await this.refreshVisible(); } }
   }
   async loadOperations(options: { scope?: Page | "board"; boardPage?: number; historyPage?: number; boardQuery?: string } = {}): Promise<void> {
@@ -399,6 +411,47 @@ export class AppStore {
       if (epoch === this.epoch) { this.patch({ closeDialog: null }); this.notify({ key: "itemClosed" }); await this.loadOperations(); }
     } catch (error) { if (epoch === this.epoch && !isAbort(error)) this.patch({ closeDialog: { ...dialog, busy: false, message: errorMessage(error) } }); }
     finally { if (epoch === this.epoch && this.state.closeDialog) this.patch({ closeDialog: { ...this.state.closeDialog, busy: false } }); }
+  }
+  openEdit(item: Entry) {
+    this.patch({ editDialog: { id: item.id, version: item.editVersion ?? 0, title: item.title, description: item.description ?? "", priority: item.priority,
+      equipmentCode: item.equipmentCode ?? "", originalUnit: item.equipmentCode ?? null, busy: false, message: null } });
+  }
+  changeEdit(patch: Partial<Pick<NonNullable<AppState["editDialog"]>, "title" | "description" | "priority" | "equipmentCode">>) {
+    if (this.state.editDialog && !this.state.editDialog.busy) this.patch({ editDialog: { ...this.state.editDialog, ...patch, message: null } });
+  }
+  async saveEdit() {
+    const dialog = this.state.editDialog, epoch = this.epoch;
+    if (!dialog || dialog.busy) return;
+    this.patch({ editDialog: { ...dialog, busy: true, message: null } });
+    try {
+      const { title, description, priority, equipmentCode, version } = dialog;
+      await this.json("/operations/entries/" + dialog.id, "PATCH", { title, description, priority, equipmentCode, version });
+      if (epoch === this.epoch) { this.patch({ editDialog: null }); this.notify({ key: "entryEdited" }); await this.loadOperations(); }
+    } catch (error) { if (epoch === this.epoch && !isAbort(error)) this.patch({ editDialog: { ...dialog, busy: false, message: errorMessage(error) } }); }
+  }
+  openReopen(item: Entry) { this.patch({ reopenDialog: { id: item.id, title: item.title, reason: "", busy: false, message: null } }); }
+  async saveReopen() {
+    const dialog = this.state.reopenDialog, epoch = this.epoch;
+    if (!dialog || dialog.busy) return;
+    this.patch({ reopenDialog: { ...dialog, busy: true, message: null } });
+    try {
+      await this.json("/operations/entries/" + dialog.id + "/reopen", "POST", { reason: dialog.reason });
+      if (epoch === this.epoch) { this.patch({ reopenDialog: null }); this.notify({ key: "itemReopened" }); await this.loadOperations(); }
+    } catch (error) { if (epoch === this.epoch && !isAbort(error)) this.patch({ reopenDialog: { ...dialog, busy: false, message: errorMessage(error) } }); }
+  }
+  async addEntryPhotos(item: Entry, files: File[]) {
+    if (this.state.photoUploading !== null || !files.length) return;
+    if (files.length > 3 || files.some(file => file.size > 5 * 1024 * 1024)) { this.notify({ key: "photoLimit", error: true }); return; }
+    if ((item.photos?.length ?? 0) + files.length > 6) { this.notify({ api: "PHOTO_LIMIT", error: true }); return; }
+    const epoch = this.epoch;
+    this.patch({ photoUploading: item.id }); this.notify({ key: "photosUploading" });
+    try {
+      const body = new FormData();
+      for (const file of files) { const prepared = await preparePhoto(file); if (epoch !== this.epoch) return; body.append("photos", prepared); }
+      await this.api("/operations/entries/" + item.id + "/photos", { method: "POST", body });
+      if (epoch === this.epoch) { this.notify({ key: "photosAdded" }); await this.loadOperations(); }
+    } catch (error) { if (epoch === this.epoch) this.showError(error); }
+    finally { if (epoch === this.epoch) this.patch({ photoUploading: null }); }
   }
   async acknowledge() {
     const { summary, summaryBusy } = this.state, epoch = this.epoch;

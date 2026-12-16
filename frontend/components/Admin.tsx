@@ -142,10 +142,12 @@ function Units({ t }: { t: T }) {
 
 function auditText(entry: AuditEntry, t: T) {
   const d = entry.details as Record<string, any>;
-  const target = entry.targetType === "UNIT" ? entry.targetId : String(d.email ?? "#" + entry.targetId);
+  const target = entry.targetType === "UNIT" ? entry.targetId : entry.targetType === "ENTRY" ? `#${entry.targetId} ${d.title ?? ""}`.trim() : String(d.email ?? "#" + entry.targetId);
   switch (entry.action) {
     case "USER_ROLE_CHANGED": return t("auditUSER_ROLE_CHANGED", { target, from: t(d.from), to: t(d.to) });
     case "USER_CREATED": return t("auditUSER_CREATED", { target, role: t(d.role) });
+    case "ENTRY_EDITED": return t("auditENTRY_EDITED", { target, fields: (d.fields as string[] ?? []).map(field => t("field_" + field)).join(", ") });
+    case "ENTRY_REOPENED": return t("auditENTRY_REOPENED", { target, reason: String(d.reason ?? "") });
     case "UNITS_REORDERED": return t("auditUNITS_REORDERED", { codes: (d.codes as string[] ?? []).join(", ") });
     default: return t("audit" + entry.action, { target });
   }

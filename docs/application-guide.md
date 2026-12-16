@@ -478,6 +478,53 @@ browser storage, the server, or disk. Accepting the warning and closing the page
 loses the draft; use **Save** for a permanent record. Temporary photo preview URLs
 are released when removed or on logout.
 
+### Handover notes at shift end
+
+**End shift** opens a dialog with an optional free-text handover note (up to
+2,000 characters): equipment to watch, unfinished work, what to expect. Leaving
+it empty ends the shift as before. A note is stored on the shift
+(`Shift.handoverNote`) and appears in three places:
+
+- **Handover notes** in the acknowledgment summary and on Overview: notes from
+  shifts that ended since the start of the previous shift window (at most five,
+  newest first, with author and end time).
+- Shift history, as a row under the shift.
+- The Excel export, in the **Handover note** column.
+
+Saving a note increments the shared revision, so the next operator's earlier
+acknowledgment no longer matches and the summary must be acknowledged again.
+
+Endpoint: `POST /shifts/end` with JSON `{ "handoverNote": "..." }` (optional).
+An invalid note returns `400 HANDOVER_NOTE_INVALID`.
+
+### Editing, reopening and adding photos later
+
+Records are no longer write-once:
+
+- **Edit** (open records only) changes title, description, priority and unit.
+  Operators can edit their own records; supervisors and managers can edit any.
+  The card shows *Edited by … · time*, and the activity log keeps the before
+  and after values. Edits use optimistic versioning: if someone else saved first,
+  the API returns `409 ENTRY_CHANGED` and the dialog asks you to refresh.
+- **Reopen** a closed valve, attention or task record with a required reason.
+  Only the person who closed it, a supervisor or a manager can reopen it. The
+  reason is added as a progress note (`↺ reason`), the closing note is cleared,
+  and the activity log keeps the previous closure.
+- **Add photos** to an open trackable record after it was created: up to three
+  per upload and six per record in total.
+
+Each of these increments the shared revision like any other write.
+
+| Endpoint | Body | Errors |
+|---|---|---|
+| `PATCH /operations/entries/:id` | `{ title?, description?, priority?, equipmentCode?, version }` | `400 ENTRY_EDIT_INVALID`, `403 ENTRY_EDIT_FORBIDDEN`, `404 ENTRY_NOT_FOUND`, `409 ENTRY_CLOSED`, `409 ENTRY_CHANGED` |
+| `POST /operations/entries/:id/reopen` | `{ reason }` (1–1,000 characters) | `403 ENTRY_REOPEN_FORBIDDEN`, `409 ENTRY_NOT_CLOSED` |
+| `POST /operations/entries/:id/photos` | multipart `photos` | `400 PHOTO_REQUIRED`, `400 PHOTO_LIMIT`, `409 ENTRY_CLOSED` |
+
+The `20261216000100_handover_notes_and_entry_edits` migration adds the nullable
+`Shift.handoverNote` column and the edit-tracking columns without changing
+existing records.
+
 ### Search events and handover records
 
 Combine text (title, description, closure note), equipment, record type,

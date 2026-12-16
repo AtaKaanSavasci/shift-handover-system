@@ -62,6 +62,8 @@ test("equipment, photographed work item, shift handover and English UI", async (
   await expect.poll(() => page.locator("#entry-photo").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await page.locator('[data-close="photo-dialog"]').click();
   await page.getByRole("button", { name: "Vardiyayı bitir", exact: true }).click();
+  await page.locator("#handover-note").fill("GT2 out of service until the seal arrives.");
+  await page.locator("#end-shift-save").click();
   await expect(page.getByRole("button", { name: "Vardiyayı başlat", exact: true })).toBeEnabled();
   await expect(boardEntry).toHaveCount(1);
   await page.locator("#logout").click();
@@ -69,6 +71,8 @@ test("equipment, photographed work item, shift handover and English UI", async (
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await login(page, emails[1]!);
   await expect(page.getByRole("heading", { name: "Handover to the next shift", exact: true })).toBeVisible();
+  // The next operator sees the note in the handover summary they acknowledge.
+  await expect(page.locator("#summary-handover-notes")).toContainText("GT2 out of service until the seal arrives.");
   await expect(page.locator("#equipment-grid .equipment-card").filter({ hasText: "GT2" }).getByText("Out of service", { exact: true })).toBeVisible();
   await expect(boardEntry).toHaveCount(1);
   await page.screenshot({ path: "../handover-desktop.png", fullPage: true });

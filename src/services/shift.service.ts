@@ -26,17 +26,21 @@ export function createShiftService(prisma: PrismaClient) {
     }
   }
 
-  async function endShift(userId: number) {
-    const activeShift = await prisma.shift.findFirst({ where: { userId, status: ShiftStatus.ACTIVE } });
-    if (!activeShift) throw new ShiftError("Sonlandırılacak aktif bir vardiya bulunamadı.", 404);
+  async function endShift(userId: number, handoverNote: string | null = null) {
+    return prisma.$transaction(async tx => {
+      const activeShift = await tx.shift.findFirst({ where: { userId, status: ShiftStatus.ACTIVE } });
+      if (!activeShift) throw new ShiftError("Sonlandırılacak aktif bir vardiya bulunamadı.", 404);
 
-    // Only the first caller may close this shift; later callers cannot overwrite endTime.
-    const result = await prisma.shift.updateMany({
-      where: { id: activeShift.id, userId, status: ShiftStatus.ACTIVE },
-      data: { status: ShiftStatus.COMPLETED, endTime: new Date() }
+      // Only the first caller may close this shift; later callers cannot overwrite endTime.
+      const result = await tx.shift.updateMany({
+        where: { id: activeShift.id, userId, status: ShiftStatus.ACTIVE },
+        data: { status: ShiftStatus.COMPLETED, endTime: new Date(), handoverNote }
+      });
+      if (result.count === 0) throw new ShiftError("Sonlandırılacak aktif bir vardiya bulunamadı.", 404);
+      // The note appears in the handover summary, so acknowledgements of the old summary no longer cover it.
+      if (handoverNote) await tx.operationRevision.update({ where: { id: 1 }, data: { version: { increment: 1 } } });
+      return tx.shift.findUniqueOrThrow({ where: { id: activeShift.id } });
     });
-    if (result.count === 0) throw new ShiftError("Sonlandırılacak aktif bir vardiya bulunamadı.", 404);
-    return prisma.shift.findUniqueOrThrow({ where: { id: activeShift.id } });
   }
 
   async function getCurrentShift(userId: number) {

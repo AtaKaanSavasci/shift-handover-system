@@ -3,7 +3,7 @@ import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 
 export const MAX_EXPORT_ROWS = 5000;
 const columns = {
-  id: true, startTime: true, endTime: true, status: true, shiftDate: true, scheduledStart: true, scheduledEnd: true,
+  id: true, startTime: true, endTime: true, status: true, shiftDate: true, scheduledStart: true, scheduledEnd: true, handoverNote: true,
   user: { select: { id: true, name: true, email: true } }
 } as const;
 const istanbul = new Intl.DateTimeFormat("sv-SE", {
@@ -31,10 +31,11 @@ export async function createShiftWorkbook(prisma: PrismaClient, where: Prisma.Sh
     { header: "Bitiş (İstanbul)", key: "end", width: 24 },
     { header: "Durum", key: "status", width: 18 },
     { header: "Vardiya tarihi", key: "shiftDate", width: 18 },
-    { header: "Vardiya saatleri", key: "scheduled", width: 22 }
+    { header: "Vardiya saatleri", key: "scheduled", width: 22 },
+    { header: "Devir notu", key: "handoverNote", width: 60 }
   ];
   if (en) {
-    const headers = ["Shift ID", "Staff ID", "Staff member", "Email", "Start (Istanbul)", "End (Istanbul)", "Status", "Shift date", "Shift hours"];
+    const headers = ["Shift ID", "Staff ID", "Staff member", "Email", "Start (Istanbul)", "End (Istanbul)", "Status", "Shift date", "Shift hours", "Handover note"];
     sheet.columns.forEach((column, index) => { column.header = headers[index]!; });
   }
   for (const row of rows) {
@@ -45,12 +46,13 @@ export async function createShiftWorkbook(prisma: PrismaClient, where: Prisma.Sh
       status: row.status === "ACTIVE" ? (en ? "Active" : "Aktif") : (en ? "Completed" : "Tamamlandı"),
       // User-supplied values remain string cells, never formulas.
       shiftDate: row.shiftDate || "",
-      scheduled: row.scheduledStart && row.scheduledEnd ? `${row.scheduledStart}–${row.scheduledEnd}` : ""
+      scheduled: row.scheduledStart && row.scheduledEnd ? `${row.scheduledStart}–${row.scheduledEnd}` : "",
+      handoverNote: row.handoverNote || ""
     });
   }
   sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
   sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF155E75" } };
   sheet.views = [{ state: "frozen", ySplit: 1 }];
-  sheet.autoFilter = { from: "A1", to: "I1" };
+  sheet.autoFilter = { from: "A1", to: "J1" };
   return workbook.xlsx.writeBuffer();
 }

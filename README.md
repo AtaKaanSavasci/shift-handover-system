@@ -9,6 +9,8 @@ unfinished work to the next shift. Ships with GT1, GT2 and ST turbine units; man
 
 - Overview of equipment status, important alerts and ongoing work.
 - Shift schedules, handover acknowledgments and searchable history.
+- Handover notes when ending a shift, shown to the next shift in the summary they acknowledge.
+- Edit and reopen records with an audit trail, and add photos after a record was created. See [Editing, reopening and adding photos later](docs/application-guide.md#editing-reopening-and-adding-photos-later).
 - Photos, progress notes, responsible teams and next steps.
 - Analytics: opened vs closed work, time to close, unit availability, open-work aging and a shift workload heatmap.
 - Admin panel: create users with temporary passwords, manage roles and account access, edit and archive units, and review an activity log. See [Units and the admin panel](docs/application-guide.md#units-and-the-admin-panel).

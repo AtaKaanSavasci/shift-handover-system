@@ -17,7 +17,7 @@ export function defaults(): AppState {
     operations: emptyPage(), operationFilters: "", operationFilterDraft: { q: "", kind: "", equipment: "", status: "", from: "", to: "" }, operationsBusy: false,
     shifts: emptyPage(), shiftFilters: "", shiftFilterDraft: { from: "", to: "", scope: "own" }, shiftsLoading: false, shiftsFailed: false, exporting: false,
     entry: emptyEntry(), photos: [], entrySending: false, entryMessage: null, entryReset: 0, entryFocus: 0,
-    equipmentDialog: null, closeDialog: null, observation: null, photoUrl: null,
+    equipmentDialog: null, closeDialog: null, endShiftDialog: null, editDialog: null, reopenDialog: null, photoUploading: null, observation: null, photoUrl: null,
     notes: emptyNotes(), work: emptyWork(), ai: emptyAi(), connection: { browserOnline: navigator.onLine, reachable: null, failures: [], lastResponse: null, busy: false }
   };
 }

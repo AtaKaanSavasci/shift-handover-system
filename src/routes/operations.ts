@@ -12,15 +12,36 @@ import { rateLimit } from "express-rate-limit";
 import { EntryKind, EntryPriority, EquipmentStatus, type PrismaClient } from "../generated/prisma/client.js";
 import { RequestError } from "../services/shift-query.js";
 import { createWorkLimit } from "../workload.js";
+import { audit } from "../services/audit.js";
+import { randomUUID } from "node:crypto";
 const user = { select: { id: true, name: true } } as const;
 const entrySelect = { ...workSelect, id: true, kind: true, priority: true, title: true, description: true, createdAt: true,
   shiftId: true, equipmentCode: true, author: user, closedAt: true, closedBy: user, closeNote: true,
+  editVersion: true, editedAt: true, editedBy: user,
   photos: { select: { id: true } } } as const;
 const boardKinds: EntryKind[] = [EntryKind.VALVE, EntryKind.ATTENTION, EntryKind.TASK];
 function text(value: unknown, min: number, max: number) {
   if (typeof value !== "string" || value.trim().length < min || value.length > max || value.includes("\0")) throw new RequestError("Metin alanlarını kontrol edin.", 400);
   return value.trim();
 }
+const MAX_PHOTOS = 6;
+/** Re-encodes uploads as plain JPEG: drops metadata, rejects animations and non-images. */
+async function processPhotos(files: Express.Multer.File[]) {
+  const photos: { data: Uint8Array<ArrayBuffer> }[] = [];
+  for (const file of files) {
+    try {
+      const image = sharp(file.buffer, { limitInputPixels: 20_000_000, animated: false });
+      const meta = await image.metadata();
+      if (!meta.format || !["jpeg", "png", "webp"].includes(meta.format) || (meta.pages ?? 1) > 1) throw new Error("Invalid image");
+      const data = await image.rotate().resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
+      photos.push({ data: new Uint8Array(data) });
+    } catch { throw new RequestError("Fotoğraf okunamadı. Geçerli JPEG, PNG veya WebP seçin.", 400); }
+  }
+  return photos;
+}
+// Operations writes serialize on the revision row, so checks and writes inside a transaction cannot interleave.
+const lockOperations = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "OperationRevision" WHERE id = 1 FOR UPDATE`;
+const bumpRevision = (tx: Prisma.TransactionClient) => tx.operationRevision.update({ where: { id: 1 }, data: { version: { increment: 1 } } });
 function id(value: unknown) {
   if (typeof value !== "string" || !/^[1-9]\d{0,8}$/.test(value)) throw new RequestError("Geçersiz kayıt numarası.", 400);
   return Number(value);
@@ -86,16 +107,7 @@ export function createOperationsRouter(prisma: PrismaClient) {
     const hasWork = ["workStatus", "responsibleTeam", "nextStep"].some(key => req.body[key] !== undefined);
     if (!isBoard && hasWork) throw new RequestError("WORK_INVALID", 400);
     const work = workFields(isBoard ? req.body : {});
-    const photos: { data: Uint8Array<ArrayBuffer> }[] = [];
-    for (const file of (req.files ?? []) as Express.Multer.File[]) {
-      try {
-        const image = sharp(file.buffer, { limitInputPixels: 20_000_000, animated: false });
-        const meta = await image.metadata();
-        if (!meta.format || !["jpeg", "png", "webp"].includes(meta.format) || (meta.pages ?? 1) > 1) throw new Error("Invalid image");
-        const data = await image.rotate().resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
-        photos.push({ data: new Uint8Array(data) });
-      } catch { throw new RequestError("Fotoğraf okunamadı. Geçerli JPEG, PNG veya WebP seçin.", 400); }
-    }
+    const photos = await processPhotos((req.files ?? []) as Express.Multer.File[]);
     const entry = await prisma.$transaction(async tx => {
       await tx.operationRevision.update({ where: { id: 1 }, data: { version: { increment: 1 } } });
       const shift = await tx.shift.findFirst({ where: { userId: req.user!.id, status: "ACTIVE" }, select: { id: true } });
@@ -110,6 +122,74 @@ export function createOperationsRouter(prisma: PrismaClient) {
     // JSON-only notes remain available while another operator uploads photos.
     if (req.is("multipart")) await uploadWork.run(create);
     else await create();
+  });
+  // Correct a record: its author, a supervisor or a manager may fix title, description, priority and unit while it is open.
+  router.patch("/entries/:id", writeLimit, async (req, res) => {
+    const entryId = id(req.params.id), body = req.body;
+    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => !["title", "description", "priority", "equipmentCode", "version"].includes(key)) ||
+      !Number.isSafeInteger(body.version) || body.version < 0 || body.version >= 2147483647 || !Object.values(EntryPriority).includes(body.priority)) throw new RequestError("ENTRY_EDIT_INVALID", 400);
+    const next = { title: text(body.title, 1, 160), description: text(body.description, 1, 4000), priority: body.priority as EntryPriority,
+      equipmentCode: [undefined, null, ""].includes(body.equipmentCode) ? null : body.equipmentCode as string };
+    const entry = await prisma.$transaction(async tx => {
+      await lockOperations(tx);
+      const current = await tx.operationEntry.findUnique({ where: { id: entryId }, select: { title: true, description: true, priority: true, equipmentCode: true, authorId: true, closedAt: true, editVersion: true } });
+      if (!current) throw new RequestError("ENTRY_NOT_FOUND", 404);
+      if (current.authorId !== req.user!.id && req.user!.role === "WORKER") throw new RequestError("ENTRY_EDIT_FORBIDDEN", 403);
+      if (current.closedAt) throw new RequestError("ENTRY_CLOSED", 409);
+      if (current.editVersion !== body.version) throw new RequestError("ENTRY_CHANGED", 409);
+      // A record may keep an archived unit it already had, but cannot be moved to one.
+      if (next.equipmentCode !== null && next.equipmentCode !== current.equipmentCode) await requireActiveUnit(tx, next.equipmentCode);
+      const fields = (Object.keys(next) as Array<keyof typeof next>).filter(key => next[key] !== current[key]);
+      if (fields.length) {
+        await tx.operationEntry.update({ where: { id: entryId }, data: { ...next, editVersion: { increment: 1 }, editedAt: new Date(), editedById: req.user!.id } });
+        await audit(tx, req.user!.id, "ENTRY_EDITED", "ENTRY", entryId, { title: next.title, fields,
+          before: Object.fromEntries(fields.map(key => [key, current[key]])), after: Object.fromEntries(fields.map(key => [key, next[key]])) });
+        await bumpRevision(tx);
+      }
+      return tx.operationEntry.findUniqueOrThrow({ where: { id: entryId }, select: entrySelect });
+    });
+    res.json(entry);
+  });
+  // Reopen closed work: a supervisor, a manager or whoever closed it. The reason becomes a progress note everyone sees.
+  router.post("/entries/:id/reopen", writeLimit, async (req, res) => {
+    const entryId = id(req.params.id);
+    if (!req.body || typeof req.body !== "object" || Object.keys(req.body).some(key => key !== "reason")) throw new RequestError("ENTRY_EDIT_INVALID", 400);
+    const reason = text(req.body.reason, 1, 1000);
+    const entry = await prisma.$transaction(async tx => {
+      await lockOperations(tx);
+      const current = await tx.operationEntry.findUnique({ where: { id: entryId }, select: { title: true, kind: true, closedAt: true, closedById: true, closeNote: true } });
+      if (!current) throw new RequestError("ENTRY_NOT_FOUND", 404);
+      if (!current.closedAt || !boardKinds.includes(current.kind)) throw new RequestError("ENTRY_NOT_CLOSED", 409);
+      if (req.user!.role === "WORKER" && current.closedById !== req.user!.id) throw new RequestError("ENTRY_REOPEN_FORBIDDEN", 403);
+      await tx.operationEntry.update({ where: { id: entryId }, data: { closedAt: null, closedById: null, closeNote: null } });
+      await tx.operationUpdate.create({ data: { entryId, authorId: req.user!.id, body: "↺ " + reason, requestId: randomUUID() } });
+      await audit(tx, req.user!.id, "ENTRY_REOPENED", "ENTRY", entryId, { title: current.title, reason, closedAt: current.closedAt.toISOString(), closeNote: current.closeNote ?? "" });
+      await bumpRevision(tx);
+      return tx.operationEntry.findUniqueOrThrow({ where: { id: entryId }, select: entrySelect });
+    });
+    res.json(entry);
+  });
+  // Add photos to open work after it was recorded, up to MAX_PHOTOS per record.
+  router.post("/entries/:id/photos", writeLimit, async (req, res) => {
+    const entryId = id(req.params.id);
+    if (!req.is("multipart")) throw new RequestError("PHOTO_REQUIRED", 400);
+    await uploadWork.run(async () => {
+      await new Promise<void>((resolve, reject) => parsePhotos(req, res, error => error ? reject(error) : resolve()));
+      const files = (req.files ?? []) as Express.Multer.File[];
+      if (!files.length) throw new RequestError("PHOTO_REQUIRED", 400);
+      const photos = await processPhotos(files);
+      const entry = await prisma.$transaction(async tx => {
+        await lockOperations(tx);
+        const current = await tx.operationEntry.findUnique({ where: { id: entryId }, select: { kind: true, closedAt: true, _count: { select: { photos: true } } } });
+        if (!current) throw new RequestError("ENTRY_NOT_FOUND", 404);
+        if (current.closedAt || !boardKinds.includes(current.kind)) throw new RequestError("ENTRY_CLOSED", 409);
+        if (current._count.photos + photos.length > MAX_PHOTOS) throw new RequestError("PHOTO_LIMIT", 400);
+        await tx.operationPhoto.createMany({ data: photos.map(photo => ({ ...photo, entryId })) });
+        await bumpRevision(tx);
+        return tx.operationEntry.findUniqueOrThrow({ where: { id: entryId }, select: entrySelect });
+      });
+      res.status(201).json(entry);
+    });
   });
   router.get("/entries/:id/work", async (req, res) => {
     const entryId = id(req.params.id), page = req.query.page ?? "1";

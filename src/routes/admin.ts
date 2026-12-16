@@ -5,6 +5,7 @@ import { Prisma, Role, type PrismaClient } from "../generated/prisma/client.js";
 import { RequestError } from "../services/shift-query.js";
 import { RESERVED_UNIT_CODES, UNIT_CODE, unitOrder } from "../services/units.js";
 import { hashPassword } from "../password.js";
+import { audit } from "../services/audit.js";
 import { DEMO_DOMAIN, demoAccounts } from "../demo/seed.js";
 
 type Tx = Prisma.TransactionClient;
@@ -30,9 +31,6 @@ export function temporaryPassword() {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
   return Array.from({ length: 4 }, () => Array.from({ length: 4 }, () => alphabet[randomInt(alphabet.length)]).join("")).join("-");
 }
-
-const audit = (tx: Tx, actorId: number, action: string, targetType: "USER" | "UNIT", targetId: string | number, details: Prisma.InputJsonObject = {}) =>
-  tx.auditLog.create({ data: { actorId, action, targetType, targetId: String(targetId), details } });
 
 export function createAdminRouter(prisma: PrismaClient, options: { demo: boolean }) {
   const router = Router();

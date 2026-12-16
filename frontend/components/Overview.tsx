@@ -30,6 +30,13 @@ const ObservationCard = memo(function ObservationCard({ item, recent }: { item: 
     {item.createdAt && <span className="hint">{t(recent ? "recentOn" : "openedOn", { date: stamp(item.createdAt, language) })}</span>}
   </button>;
 });
+/** Notes left by recently ended shifts; part of what the next shift acknowledges. */
+export function HandoverNoteList() {
+  const t = useT(), language = useApp(state => state.language), notes = useApp(state => state.summary?.handoverNotes);
+  if (!notes) return null;
+  return notes.length ? <ol className="handover-notes">{notes.map(note => <li key={note.id} className="handover-note" data-shift-id={note.id}><p className="handover-note-body">{note.handoverNote}</p><p className="hint">{t("handoverNoteBy", { name: note.user.name, date: stamp(note.endTime, language) })}</p></li>)}</ol>
+    : <p className="overview-empty">{t("handoverNotesEmpty")}</p>;
+}
 export const Changes = memo(function Changes() {
   const t = useT(), language = useApp(state => state.language), changes = useApp(state => state.summary?.changes);
   return <section className="panel overview-panel shift-changes" aria-labelledby="changes-title">
@@ -52,6 +59,7 @@ export function Overview() {
       <section className="snapshot-equipment" aria-labelledby="overview-equipment-title"><div className="section-title"><h2 id="overview-equipment-title">{t("equipment")}</h2><a href="#handover" className="text-button">{t("manageEquipment")}</a></div><div id="overview-equipment" className="equipment-grid">{summary?.equipment.map(item => <EquipmentCard key={item.code} item={item} />)}</div></section>
     </div>
     <div id="overview-counts" className="overview-counts" aria-label={t("openRecords")}>{([["summaryOpen", "total"], ["summaryImportant", "important"], ["overviewTasks", "TASK"], ["overviewAttention", "ATTENTION"]] as const).map(([key, category]) => <div key={category} className="overview-count" data-category={category}><strong>{summary ? summary.counts[category] : "—"}</strong><span>{t(key)}</span></div>)}</div>
+    {Boolean(summary?.handoverNotes?.length) && <section className="panel overview-panel" aria-labelledby="overview-notes-title"><div className="section-title"><div><h2 id="overview-notes-title">{t("handoverNotesTitle")}</h2><p className="muted">{t("handoverNotesHint")}</p></div><a href="#handover" className="text-button">{t("openHandover")}</a></div><div id="overview-handover-notes"><HandoverNoteList /></div></section>}
     <section className="panel overview-panel" aria-labelledby="overview-open-title"><div className="section-title"><div><h2 id="overview-open-title">{t("overviewOpenTitle")}</h2><p className="muted">{t("overviewOpenHint")}</p></div><a href="#board-title" className="text-button">{t("seeAll")}</a></div>
       <div id="overview-important" className="overview-list">{!summary ? <p className="hint">{t("summaryLoading")}</p> : summary.openItems?.length ? summary.openItems.map(item => <ObservationCard key={item.id} item={item} recent={false} />) : <p className="overview-empty">{t("noOpen")}</p>}
         {summary && summary.counts.total > (summary.openItems?.length || 0) && <p className="hint preview-count">{t("overviewPreview", { shown: summary.openItems?.length || 0, total: summary.counts.total })}</p>}

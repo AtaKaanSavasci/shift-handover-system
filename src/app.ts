@@ -124,7 +124,10 @@ export function createApp(prisma: PrismaClient, secret: string, options: { analy
     res.status(201).json(await shifts.startShift(req.user!.id, shiftSchedule(req.body)));
   });
   app.post("/shifts/end", authenticate, async (req, res) => {
-    res.json({ message: "Vardiya başarıyla sonlandırıldı.", shift: await shifts.endShift(req.user!.id) });
+    // Other body fields are ignored: the shift is always the caller's own active shift.
+    const note: unknown = req.body?.handoverNote ?? "";
+    if (typeof note !== "string" || note.length > 2000 || note.includes("\0")) throw new RequestError("HANDOVER_NOTE_INVALID", 400);
+    res.json({ message: "Vardiya başarıyla sonlandırıldı.", shift: await shifts.endShift(req.user!.id, note.trim() || null) });
   });
   app.get("/shifts/current", authenticate, async (req, res) => {
     res.json({ currentShift: await shifts.getCurrentShift(req.user!.id) ?? null });
@@ -140,7 +143,7 @@ export function createApp(prisma: PrismaClient, secret: string, options: { analy
     const [items, total] = await Promise.all([
       prisma.shift.findMany({ where, orderBy: [{ startTime: "desc" }, { id: "desc" }],
         skip: (page - 1) * pageSize, take: pageSize,
-        select: { id: true, startTime: true, endTime: true, status: true, shiftDate: true, scheduledStart: true, scheduledEnd: true,
+        select: { id: true, startTime: true, endTime: true, status: true, shiftDate: true, scheduledStart: true, scheduledEnd: true, handoverNote: true,
           user: { select: { id: true, name: true, email: true } } }
       }),
       prisma.shift.count({ where })

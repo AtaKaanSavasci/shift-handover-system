@@ -1,8 +1,8 @@
 import { app } from "../state/store";
 import { useApp, useT } from "../state/hooks";
-import type { EquipmentStatus, WorkStatus } from "../state/types";
+import type { EquipmentStatus, Priority, WorkStatus } from "../state/types";
 import { boardKinds, stamp } from "../lib/format";
-import { Modal, Field, MessageLine, Pagination, workSummary } from "./common";
+import { Modal, Field, MessageLine, Pagination, workSummary, unitLabel } from "./common";
 import { changeLabels, changeText } from "./Overview";
 function EquipmentDialog() {
   const t = useT(), dialog = useApp(state => state.equipmentDialog);
@@ -23,6 +23,41 @@ function CloseDialog() {
     <Field id="close-note" label={t("closeNote")} control="textarea" rows={3} maxLength={1000} value={dialog?.note || ""} onValue={note => { if (dialog) app.patch({ closeDialog: { ...dialog, note } }); }} disabled={dialog?.busy} resetKey={dialog?.id || 0} />
     <p className="hint">{t("closeHint")}</p><MessageLine id="close-message" message={dialog?.message || null} alert className="error" />
     <div className="dialog-actions"><button type="button" className="button quiet" disabled={dialog?.busy} onClick={close}>{t("cancel")}</button><button type="submit" id="close-save" className="button primary" disabled={dialog?.busy}>{t("closeItem")}</button></div>
+  </form></Modal>;
+}
+function EndShiftDialog() {
+  const t = useT(), dialog = useApp(state => state.endShiftDialog);
+  const close = () => { if (!dialog?.busy) app.patch({ endShiftDialog: null }); };
+  return <Modal id="end-shift-dialog" open={Boolean(dialog)} busy={dialog?.busy} onDismiss={close} labelledBy="end-shift-title"><form id="end-shift-form" onSubmit={event => { event.preventDefault(); void app.confirmEndShift(); }}>
+    <h2 id="end-shift-title">{t("endShift")}</h2>
+    <Field id="handover-note" label={t("handoverNoteLabel")} control="textarea" rows={5} maxLength={2000} value={dialog?.note || ""} onValue={note => { if (dialog) app.patch({ endShiftDialog: { ...dialog, note } }); }} disabled={dialog?.busy} resetKey={dialog ? 1 : 0} />
+    <p className="hint">{t("handoverNoteHint")}</p><MessageLine id="end-shift-message" message={dialog?.message || null} alert className="error" />
+    <div className="dialog-actions"><button type="button" className="button quiet" disabled={dialog?.busy} onClick={close}>{t("cancel")}</button><button type="submit" id="end-shift-save" className="button accent" disabled={dialog?.busy}>{t(dialog?.busy ? "processing" : "endShiftConfirm")}</button></div>
+  </form></Modal>;
+}
+function EditDialog() {
+  const t = useT(), dialog = useApp(state => state.editDialog), units = useApp(state => state.units);
+  const close = () => { if (!dialog?.busy) app.patch({ editDialog: null }); };
+  // Active units, plus the record's current unit even if it was archived since.
+  const choices = units.filter(unit => !unit.archivedAt || unit.code === dialog?.originalUnit);
+  return <Modal id="edit-dialog" open={Boolean(dialog)} busy={dialog?.busy} onDismiss={close} labelledBy="edit-title"><form id="edit-form" onSubmit={event => { event.preventDefault(); void app.saveEdit(); }}>
+    <h2 id="edit-title">{t("editEntryTitle")}</h2>
+    <Field id="edit-entry-title" label={t("title")} value={dialog?.title || ""} onValue={title => app.changeEdit({ title })} maxLength={160} required disabled={dialog?.busy} resetKey={dialog?.id || 0} />
+    <Field id="edit-entry-description" label={t("description")} control="textarea" rows={4} maxLength={4000} required value={dialog?.description || ""} onValue={description => app.changeEdit({ description })} disabled={dialog?.busy} resetKey={dialog?.id || 0} />
+    <div className="two-fields"><div><Field id="edit-entry-priority" label={t("priority")} control="select" value={dialog?.priority || "NORMAL"} onValue={priority => app.changeEdit({ priority: priority as Priority })} disabled={dialog?.busy}><option value="NORMAL">{t("NORMAL")}</option><option value="HIGH">{t("HIGH")}</option></Field></div>
+      <div><Field id="edit-entry-unit" label={t("unit")} control="select" value={dialog?.equipmentCode || ""} onValue={equipmentCode => app.changeEdit({ equipmentCode })} disabled={dialog?.busy}><option value="">{t("general")}</option>{choices.map(unit => <option key={unit.code} value={unit.code}>{unitLabel(unit)}{unit.archivedAt ? " · " + t("archivedTag") : ""}</option>)}</Field></div></div>
+    <p className="hint">{t("editEntryHint")}</p><MessageLine id="edit-message" message={dialog?.message || null} alert className="error" />
+    <div className="dialog-actions"><button type="button" className="button quiet" disabled={dialog?.busy} onClick={close}>{t("cancel")}</button><button type="submit" id="edit-save" className="button primary" disabled={dialog?.busy}>{t(dialog?.busy ? "processing" : "save")}</button></div>
+  </form></Modal>;
+}
+function ReopenDialog() {
+  const t = useT(), dialog = useApp(state => state.reopenDialog);
+  const close = () => { if (!dialog?.busy) app.patch({ reopenDialog: null }); };
+  return <Modal id="reopen-dialog" open={Boolean(dialog)} busy={dialog?.busy} onDismiss={close} labelledBy="reopen-title"><form id="reopen-form" onSubmit={event => { event.preventDefault(); void app.saveReopen(); }}>
+    <h2 id="reopen-title">{t("reopenTitle")}</h2><p className="muted">{dialog?.title || ""}</p>
+    <Field id="reopen-reason" label={t("reopenReason")} control="textarea" rows={3} maxLength={1000} required value={dialog?.reason || ""} onValue={reason => { if (dialog) app.patch({ reopenDialog: { ...dialog, reason, message: null } }); }} disabled={dialog?.busy} resetKey={dialog?.id || 0} />
+    <p className="hint">{t("reopenHint")}</p><MessageLine id="reopen-message" message={dialog?.message || null} alert className="error" />
+    <div className="dialog-actions"><button type="button" className="button quiet" disabled={dialog?.busy} onClick={close}>{t("cancel")}</button><button type="submit" id="reopen-save" className="button primary" disabled={dialog?.busy}>{t(dialog?.busy ? "processing" : "reopenItem")}</button></div>
   </form></Modal>;
 }
 function PhotoDialog() {
@@ -82,4 +117,4 @@ function WorkDialog() {
     <div className="list-pagination"><button id="work-previous" type="button" className="button quiet small" disabled={busy || loading || !data || data.page <= 1} onClick={() => { if (data) void app.work.load(data.page - 1); }}>{t("previous")}</button><span id="work-page" className="muted">{data?.total ? t("pageLabel", { from: (data.page - 1) * 20 + 1, to: Math.min(data.page * 20, data.total), total: data.total }) : ""}</span><button id="work-next-page" type="button" className="button quiet small" disabled={busy || loading || !data || data.page * 20 >= data.total} onClick={() => { if (data) void app.work.load(data.page + 1); }}>{t("next")}</button></div>
   </Modal>;
 }
-export function Dialogs() { return <><EquipmentDialog /><CloseDialog /><PhotoDialog /><ObservationDialog /><NotesDialog /><WorkDialog /></>; }
+export function Dialogs() { return <><EquipmentDialog /><CloseDialog /><PhotoDialog /><ObservationDialog /><NotesDialog /><WorkDialog /><EndShiftDialog /><EditDialog /><ReopenDialog /></>; }

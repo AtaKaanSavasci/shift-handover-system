@@ -22,14 +22,16 @@ export type User = Person & { email?: string; role: Role; mustChangePassword?: b
 export type Unit = { code: string; name: string; description: string; archivedAt: string | null };
 export type AdminUser = { id: number; email: string; name: string; role: Role; active: boolean; mustChangePassword: boolean; createdAt: string };
 export type AdminUnit = Unit & { status: EquipmentStatus; sortOrder: number; createdAt: string; entries: number };
-export type AuditEntry = { id: number; action: string; targetType: "USER" | "UNIT"; targetId: string; details: Record<string, unknown>; createdAt: string; actor: Person };
-export type Shift = { id: number; startTime: string; endTime?: string | null; shiftDate?: string; scheduledStart?: string; scheduledEnd?: string; status?: string; user: Person };
+export type AuditEntry = { id: number; action: string; targetType: "USER" | "UNIT" | "ENTRY"; targetId: string; details: Record<string, unknown>; createdAt: string; actor: Person };
+export type Shift = { id: number; startTime: string; endTime?: string | null; shiftDate?: string; scheduledStart?: string; scheduledEnd?: string; status?: string; handoverNote?: string | null; user: Person };
+export type HandoverNote = { id: number; handoverNote: string; endTime: string; shiftDate?: string | null; scheduledStart?: string | null; scheduledEnd?: string | null; user: Person };
 export type Equipment = { code: string; name?: string; description?: string; status: EquipmentStatus; note?: string; version: number; updatedAt?: string | null; updatedBy?: Person | null };
 export type WorkFields = { workStatus: WorkStatus; responsibleTeam: string; nextStep: string };
 export type Entry = Partial<WorkFields> & {
   id: number; kind: Kind; priority: Priority; title: string; description?: string; createdAt?: string;
   equipmentCode?: string | null; author?: Person; shiftId?: number | null; closedAt?: string | null; closedBy?: Person | null;
-  closeNote?: string; photos?: Array<{ id: string }>; workVersion?: number;
+  closeNote?: string | null; photos?: Array<{ id: string }>; workVersion?: number;
+  editVersion?: number; editedAt?: string | null; editedBy?: Person | null;
   updates?: Progress[]; _count?: { updates: number };
 };
 export type Progress = { id: number; body: string; createdAt: string; author: Person };
@@ -40,6 +42,7 @@ export type Change = { type: ChangeType; id: number; entryId: number | null; tit
 export type Summary = {
   revision: number; equipment: Equipment[]; counts: { total: number; important: number; VALVE: number; TASK: number; ATTENTION: number };
   openItems?: Entry[]; important: Entry[]; recent: Entry[]; tasks?: Entry[]; valves?: Entry[]; attention?: Entry[];
+  handoverNotes?: HandoverNote[];
   activeShiftId: number | null; receipt: { revision: number; readAt: string } | null;
   changes?: { shiftDate: string; scheduledStart: string; scheduledEnd: string; counts: Record<ChangeType, number>; total: number; items: Change[] };
 };
@@ -72,6 +75,10 @@ export type AppState = {
   entry: EntryDraft; photos: PhotoSelection[]; entrySending: boolean; entryMessage: Message | null; entryReset: number; entryFocus: number;
   equipmentDialog: { item: Equipment; status: EquipmentStatus; note: string; busy: boolean; message: Message | null } | null;
   closeDialog: { id: number; title: string; note: string; busy: boolean; message: Message | null } | null;
+  endShiftDialog: { note: string; busy: boolean; message: Message | null } | null;
+  editDialog: { id: number; version: number; title: string; description: string; priority: Priority; equipmentCode: string; originalUnit: string | null; busy: boolean; message: Message | null } | null;
+  reopenDialog: { id: number; title: string; reason: string; busy: boolean; message: Message | null } | null;
+  photoUploading: number | null;
   observation: Observation | null; photoUrl: string | null;
   notes: NotesState; work: WorkState; ai: AiState; connection: Connection;
 };

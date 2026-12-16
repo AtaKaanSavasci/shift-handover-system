@@ -96,7 +96,7 @@ test("ending an old shift resets the next shift date instead of carrying it forw
   await page.route("**/shifts/current", r => r.fulfill({ json: { currentShift: ended ? null : { id: 1, shiftDate: "2020-01-01", scheduledStart: "16:00", scheduledEnd: "00:00", startTime: "2020-01-01T13:00:00Z" } } }));
   await page.route("**/shifts/end", r => { ended=true; return r.fulfill({ json: {} }); });
   await login(page); await navigate(page, "handover"); await expect(page.locator("#shift-date")).toHaveValue("2020-01-01");
-  await page.locator("#shift-button").click(); await expect(page.locator("#shift-badge")).toHaveText("Vardiya kapalı");
+  await page.locator("#shift-button").click(); await page.locator("#end-shift-save").click(); await expect(page.locator("#shift-badge")).toHaveText("Vardiya kapalı");
   const today = await page.evaluate(()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Istanbul"}).format(new Date()));
   await expect(page.locator("#shift-date")).toHaveValue(today);
 });

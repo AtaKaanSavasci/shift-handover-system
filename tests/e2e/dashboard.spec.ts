@@ -47,10 +47,15 @@ test("login, start/end shift, filtered history and real Excel download", async (
   await navigate(page, "history");
   await expect(page.locator("#shift-rows tr")).toHaveCount(1);
   await navigate(page, "handover");
-  await page.getByRole("button", { name: /Vardiyayı bitir/ }).click();
+  await page.locator("#shift-button").click();
+  // Ending asks for an optional handover note, which the shift history then shows.
+  await expect(page.locator("#end-shift-dialog")).toBeVisible();
+  await page.locator("#handover-note").fill("Pompa B devrede, A bakımda.");
+  await page.locator("#end-shift-save").click();
   await expect(page.getByRole("heading", { name: "Yeni bir vardiyaya hazır mısın?" })).toBeVisible();
   await navigate(page, "history");
   await expect(page.locator("#shift-rows").getByText("Tamamlandı")).toBeVisible();
+  await expect(page.locator("#shift-rows .shift-note-row")).toContainText("Pompa B devrede, A bakımda.");
   const downloading = page.waitForEvent("download");
   await page.getByRole("button", { name: /Excel’e aktar/ }).click();
   const download = await downloading;
@@ -64,7 +69,7 @@ test("login, start/end shift, filtered history and real Excel download", async (
   await page.getByRole("button", { name: "Uygula", exact: true }).click();
   await expect(page.getByText("Bu tarih aralığında kayıt bulunamadı.")).toBeVisible();
   await page.locator("#clear-filters").click();
-  await expect(page.locator("#shift-rows tr")).toHaveCount(1);
+  await expect(page.locator("#shift-rows tr:not(.shift-note-row)")).toHaveCount(1);
   await page.screenshot({ path: "../frontend-desktop.png", fullPage: true });
   expect(errors).toEqual([]);
   expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);

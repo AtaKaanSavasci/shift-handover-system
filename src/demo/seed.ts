@@ -188,6 +188,15 @@ export async function seedDemo(prisma: PrismaClient, options: SeedOptions = {}) 
           ...(active ? {} : { endTime: new Date(start.getTime() + 8 * HOUR + jitter()) }) });
       }
     }
+    // Handover notes: always on the shift right before the operator's, and on some older shifts for history.
+    const handoverNotes = [
+      ["GT2 yatak 4 titreşimi gece 03:00'ten sonra 6,8 mm/s'ye çıktı; saatte bir kontrol edin. ST kondens pompası B devrede, A bakımda.", "GT2 bearing 4 vibration rose to 6.8 mm/s after 03:00; check hourly. ST condensate pump B is running, A is under maintenance."],
+      ["Yakıt gazı basıncı dalgalandı, DCS alarm limiti geçici olarak 22 bar. Soğutma kulesi fan-3 devreye alma bekliyor.", "Fuel gas pressure fluctuated; the DCS alarm limit is temporarily 22 bar. Cooling tower fan-3 is waiting for commissioning."],
+      ["Trafo-2 fanı için parça yarın gelecek. GT1 yağ numunesi laboratuvara gönderildi, sonuç bekleniyor.", "The part for the transformer-2 fan arrives tomorrow. GT1 oil sample sent to the lab; awaiting results."]
+    ] as const;
+    const completed = shiftRows.filter(row => row.endTime);
+    if (completed.length) completed.at(-1)!.handoverNote = handoverNotes[0][lang];
+    for (let index = completed.length - 4; index > 0; index -= 7) completed[index]!.handoverNote = handoverNotes[1 + (index % 2)]![lang];
     const shifts = (await tx.shift.createManyAndReturn({ data: shiftRows, select: { id: true, userId: true, startTime: true } }))
       .sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
     const shiftAt = (time: Date) => [...shifts].reverse().find(shift => shift.startTime <= time) ?? shifts[0]!;
